@@ -1,123 +1,58 @@
-
-
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createRoot } from 'react-dom/client';
-// FIX: Corrected import from @google/genai as per guidelines. It's not used, but good to fix.
-import { GoogleGenAI } from "@google/genai";
-// NOTE: Replace with your actual Firebase config
-const firebaseConfig = {
-  apiKey: "AIzaSyAUcI1Th4RlapZ18jLUExLkEVwHPhryztE",
-  authDomain: "app-lira-e-spada.firebaseapp.com",
-  projectId: "app-lira-e-spada",
-  storageBucket: "app-lira-e-spada.firebasestorage.app",
-  messagingSenderId: "1067062379211",
-  appId: "1:1067062379211:web:9c5724db0ac5a99bc3514e"
-};
+import { GoogleGenAI } from "@google/genai"; // Importazione mantenuta anche se inutilizzata
+import { 
+    doc, 
+    collection, 
+    getDoc, 
+    getDocs, 
+    setDoc, 
+    updateDoc, 
+    deleteDoc 
+} from 'firebase/firestore'; 
+import { db } from './firebaseConfig';
 
-// FIX: Added type definitions for Track and Content to resolve type errors.
 interface Track {
-  id?: string;
-  index: number;
-  menu: string;
-  submenu: string;
-  title: string;
-  url: string;
+    id?: string;
+    index: number;
+    menu: string;
+    submenu: string;
+    title: string;
+    url: string;
 }
 
 interface Content {
-  version: number;
-  menus: Record<string, string>;
-  submenus: Record<string, Record<string, string>>;
-  tracks: Record<string, Omit<Track, 'id'>>;
+    version: number;
+    menus: Record<string, string>;
+    submenus: Record<string, Record<string, string>>;
+    tracks: Record<string, Omit<Track, 'id'>>;
 }
 
-// MOCK FIRESTORE
-const mockDb = {
-    users: {
-        'apprendisti': { password: 'boaz1', role: 'apprendista' },
-        'compagni': { password: 'jakin2', role: 'compagno' },
-        'maestri': { password: 'tubalcain3', role: 'maestro' },
-        'liraespada': { password: 'admin168', role: 'sviluppatore' },
+const initialContent: Content = {
+    version: 1,
+    menus: {
+        'primo-grado': 'Primo Grado',
+        'secondo-grado': 'Secondo Grado',
+        'terzo-grado': 'Terzo Grado',
+        'agapi': 'Agapi'
     },
-    content: {
-        version: 1,
-        menus: {
-            'primo-grado': 'Primo Grado',
-            'secondo-grado': 'Secondo Grado',
-            'terzo-grado': 'Terzo Grado',
-            'agapi': 'Agapi'
-        },
-        submenus: {
-            'primo-grado': { 'apertura': 'Apertura Lavori', 'iniziazione': 'Iniziazione', 'chiusura': 'Chiusura Lavori' },
-            'secondo-grado': { 'apertura': 'Apertura Lavori', 'passaggio': 'Passaggio a Compagno', 'chiusura': 'Chiusura Lavori' },
-            'terzo-grado': { 'ripresa': 'Ripresa Lavori', 'elevazione': 'Elevazione a Maestro', 'sospensione': 'Sospensione Lavori' },
-            'agapi': { 'primavera': 'Primavera', 'estate': 'Estate', 'autunno': 'Autunno', 'inverno': 'Inverno' }
-        },
-        tracks: {}
-    }
+    submenus: {
+        'primo-grado': { 'apertura': 'Apertura Lavori', 'iniziazione': 'Iniziazione', 'chiusura': 'Chiusura Lavori' },
+        'secondo-grado': { 'apertura': 'Apertura Lavori', 'passaggio': 'Passaggio a Compagno', 'chiusura': 'Chiusura Lavori' },
+        'terzo-grado': { 'ripresa': 'Ripresa Lavori', 'elevazione': 'Elevazione a Maestro', 'sospensione': 'Sospensione Lavori' },
+        'agapi': { 'primavera': 'Primavera', 'estate': 'Estate', 'autunno': 'Autunno', 'inverno': 'Inverno' }
+    },
+    tracks: {}
 };
-
-const firestore = {
-    getDoc: async (docRef) => {
-        if (docRef.path === 'content/version') {
-            return { exists: () => true, data: () => ({ current: mockDb.content.version }) };
-        }
-        if(docRef.path.startsWith('users/')) {
-            const username = docRef.path.split('/')[1];
-            if (mockDb.users[username]) {
-                return { exists: () => true, data: () => mockDb.users[username] };
-            }
-        }
-        return { exists: () => false };
-    },
-    getDocs: async (collectionRef) => {
-        if (collectionRef.path === 'tracks') {
-             return { docs: Object.entries(mockDb.content.tracks).map(([id, data]) => ({ id, data: () => data })) };
-        }
-        return { docs: [] };
-    },
-    setDoc: async(docRef, data) => {
-        if (docRef.path === 'content/version') {
-            mockDb.content.version = data.current;
-        } else if (docRef.path.startsWith('tracks/')) {
-            const id = docRef.path.split('/')[1];
-            mockDb.content.tracks[id] = data;
-        }
-    },
-    updateDoc: async (docRef, data) => {
-        if (docRef.path.startsWith('content/display')) {
-            const [_, __, type, ...ids] = docRef.path.split('/');
-            if (type === 'menus') {
-                mockDb.content.menus[ids[0]] = data.name;
-            } else if (type === 'submenus') {
-                 mockDb.content.submenus[ids[0]][ids[1]] = data.name;
-            }
-        }
-    },
-    deleteDoc: async (docRef) => {
-        if (docRef.path.startsWith('tracks/')) {
-            const id = docRef.path.split('/')[1];
-            delete mockDb.content.tracks[id];
-        }
-    },
-    doc: (db, ...path) => ({ path: path.join('/') }),
-    collection: (db, ...path) => ({ path: path.join('/') })
-}
-
-// END MOCK FIRESTORE
-
-// Mock Firebase for demonstration without real credentials
-const db = {}; // This would be getFirestore()
 
 const App = () => {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
     const [loadingMessage, setLoadingMessage] = useState('');
     const [error, setError] = useState('');
-    const [currentScreen, setCurrentScreen] = useState('login'); // login, main, submenu, tracks
+    const [currentScreen, setCurrentScreen] = useState('login'); 
     const [menu, setMenu] = useState(null);
     const [submenu, setSubmenu] = useState(null);
-    // FIX: Typed the content state to provide type safety for content data.
     const [content, setContent] = useState<Content | null>(null);
     
     const audioRef = useRef(new Audio());
@@ -126,7 +61,8 @@ const App = () => {
 
     const checkVersion = useCallback(async () => {
         try {
-            const versionDoc = await firestore.getDoc(firestore.doc(db, 'content', 'version'));
+            const versionDoc = await getDoc(doc(db, 'content', 'version'));
+            
             if (versionDoc.exists()) {
                 const remoteVersion = versionDoc.data().current;
                 const localVersion = localStorage.getItem('content_version');
@@ -150,8 +86,34 @@ const App = () => {
     const loadContent = useCallback(async () => {
         setLoading(true);
         setLoadingMessage('Caricamento contenuti...');
-        // In a real app, this data would come from Firestore
-        setContent(mockDb.content as Content);
+        
+        try {
+            // Carica la struttura di base (menus e submenus)
+            const contentDoc = await getDoc(doc(db, 'content', 'display'));
+            let baseContent = initialContent;
+            if (contentDoc.exists()) {
+                const data = contentDoc.data();
+                baseContent = {
+                    ...initialContent,
+                    menus: data.menus || initialContent.menus,
+                    submenus: data.submenus || initialContent.submenus,
+                };
+            }
+
+            // Carica tutti i brani dalla collection 'tracks'
+            const tracksQuery = await getDocs(collection(db, 'tracks'));
+            const tracksData: Record<string, Omit<Track, 'id'>> = {};
+            tracksQuery.docs.forEach(doc => {
+                tracksData[doc.id] = doc.data() as Omit<Track, 'id'>;
+            });
+            
+            setContent({...baseContent, tracks: tracksData, version: baseContent.version} as Content);
+            
+        } catch (e) {
+            console.error("Errore nel caricamento del contenuto da Firebase:", e);
+            setContent(initialContent as Content);
+        }
+        
         setLoading(false);
     }, []);
 
@@ -175,7 +137,9 @@ const App = () => {
         setLoadingMessage('Accesso in corso...');
 
         try {
-            const userDoc = await firestore.getDoc(firestore.doc(db, 'users', username.toLowerCase()));
+            // Usa getDoc per recuperare i dati utente
+            const userDoc = await getDoc(doc(db, 'users', username.toLowerCase()));
+            
             if (userDoc.exists()) {
                 const userData = userDoc.data();
                 if (userData.password === password) {
@@ -184,8 +148,10 @@ const App = () => {
                     const remoteVersion = await checkVersion();
                     
                     setLoadingMessage('Sincronizzazione brani...');
-                    const tracksQuery = await firestore.getDocs(firestore.collection(db, 'tracks'));
-                    // FIX: Explicitly typed tracksData to resolve error on t.url.
+                    
+                    // Usa getDocs per recuperare la lista dei brani
+                    const tracksQuery = await getDocs(collection(db, 'tracks')); 
+                    
                     const tracksData: Record<string, Omit<Track, 'id'>> = {};
                     tracksQuery.docs.forEach(doc => {
                         tracksData[doc.id] = doc.data() as Omit<Track, 'id'>;
@@ -227,7 +193,6 @@ const App = () => {
         setPlayingTrackId(null);
     };
 
-    // FIX: Added type for the 'track' parameter.
     const playTrack = async (track: Track) => {
         const audio = audioRef.current;
 
@@ -242,8 +207,7 @@ const App = () => {
             const cache = await caches.open(`audio-cache-v${version}`);
             const cachedResponse = await caches.match(track.url);
             
-            // For this mock, we assume the URL is playable directly
-            const audioUrl = track.url; // In real app: cachedResponse ? cachedResponse.url : track.url;
+            const audioUrl = track.url;
             
             if (audioUrl) {
                 audio.src = audioUrl;
@@ -331,7 +295,8 @@ const MainMenu = ({ user, content, onNavigate, onLogout, setContent, setLoading,
         setLoading(true);
         setLoadingMessage("Pubblicazione in corso...");
         const newVersion = Date.now();
-        await firestore.setDoc(firestore.doc(db, 'content', 'version'), { current: newVersion });
+        // Usa setDoc su Firestore reale
+        await setDoc(doc(db, 'content', 'version'), { current: newVersion });
         alert('Nuova versione pubblicata con successo!');
         setLoading(false);
     };
@@ -341,7 +306,10 @@ const MainMenu = ({ user, content, onNavigate, onLogout, setContent, setLoading,
         try {
             const newContent = {...content, menus: {...content.menus, [menuId]: newName}};
             setContent(newContent);
-            await firestore.updateDoc(firestore.doc(db, 'content', 'display', 'menus', menuId), { name: newName });
+            // Usa updateDoc su Firestore reale
+            await updateDoc(doc(db, 'content', 'display'), { 
+                [`menus.${menuId}`]: newName // Aggiorna solo quel campo
+            });
         } catch (e) {
             console.error("Failed to update title", e);
             setContent({...content, menus: {...content.menus, [menuId]: oldName}});
@@ -372,10 +340,10 @@ const MainMenu = ({ user, content, onNavigate, onLogout, setContent, setLoading,
                 {availableMenus.map(([id, name]) => (
                     <div key={id} className={`menu-item menu-${id.replace('_', '-')}`} onClick={() => onNavigate('submenu', id)}>
                        <EditableTitle 
-                           initialValue={name}
-                           isDev={user.role === 'sviluppatore'}
-                           onSave={(newName) => handleTitleChange(id, newName)}
-                       />
+                            initialValue={name}
+                            isDev={user.role === 'sviluppatore'}
+                            onSave={(newName) => handleTitleChange(id, newName)}
+                        />
                     </div>
                 ))}
             </div>
@@ -390,7 +358,10 @@ const SubMenuScreen = ({ user, content, menuId, onNavigate, setContent }) => {
             const newSubmenus = {...content.submenus, [menuId]: {...content.submenus[menuId], [submenuId]: newName }};
             const newContent = {...content, submenus: newSubmenus};
             setContent(newContent);
-            await firestore.updateDoc(firestore.doc(db, 'content', 'display', 'submenus', menuId, submenuId), { name: newName });
+            // Usa updateDoc su Firestore reale per campi annidati
+            await updateDoc(doc(db, 'content', 'display'), {
+                [`submenus.${menuId}.${submenuId}`]: newName 
+            });
         } catch (e) {
             console.error("Failed to update title", e);
             const revertedSubmenus = {...content.submenus, [menuId]: {...content.submenus[menuId], [submenuId]: oldName }};
@@ -433,12 +404,10 @@ const SubMenuScreen = ({ user, content, menuId, onNavigate, setContent }) => {
 const TracksScreen = ({ user, content, menuId, submenuId, onNavigate, onPlayTrack, playingTrackId, setContent }) => {
     const [modal, setModal] = useState({ isOpen: false, track: null });
     
-    // FIX: Typing content ensures that 'track' and 'data' are correctly typed, fixing errors.
-    // FIX: Add a null check for content to prevent runtime errors and fix type inference issues.
     if (!content) {
         return null;
     }
-    // FIX: Explicitly type the arguments in the filter callback to resolve errors where `track.menu` and `track.submenu` were on an 'unknown' type. This also fixes the subsequent spread operator error in `.map`.
+
     const tracks = Object.entries(content.tracks)
         .filter(([id, track]: [string, Omit<Track, 'id'>]) => track.menu === menuId && track.submenu === submenuId)
         .map(([id, data]) => ({ id, ...data }))
@@ -449,7 +418,8 @@ const TracksScreen = ({ user, content, menuId, submenuId, onNavigate, onPlayTrac
             const newTracks = { ...content.tracks };
             delete newTracks[trackId];
             setContent({ ...content, tracks: newTracks });
-            await firestore.deleteDoc(firestore.doc(db, 'tracks', trackId));
+            // Usa deleteDoc su Firestore reale
+            await deleteDoc(doc(db, 'tracks', trackId));
         }
     };
 
@@ -457,11 +427,12 @@ const TracksScreen = ({ user, content, menuId, submenuId, onNavigate, onPlayTrac
         const trackId = trackData.id || `track_${Date.now()}`;
         const finalData = {
             ...trackData,
-            id: undefined // Don't save id in the document itself
+            id: undefined 
         };
         const newTracks = { ...content.tracks, [trackId]: finalData };
         setContent({ ...content, tracks: newTracks });
-        await firestore.setDoc(firestore.doc(db, 'tracks', trackId), finalData);
+        // Usa setDoc su Firestore reale
+        await setDoc(doc(db, 'tracks', trackId), finalData);
         setModal({ isOpen: false, track: null });
     };
 
